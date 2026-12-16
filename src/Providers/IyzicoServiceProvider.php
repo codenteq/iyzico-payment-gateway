@@ -21,13 +21,23 @@ class IyzicoServiceProvider extends ServiceProvider
 
         $this->loadMigrationsFrom(__DIR__.'/../Database/Migrations');
 
-        $this->publishes([__DIR__ . '/../Resources/assets' => public_path('vendor/iyzico')], 'iyzico-assets');
+        $this->publishes([__DIR__.'/../Resources/assets' => public_path('vendor/iyzico')], 'iyzico-assets');
 
-        if (core()->getConfigData('sales.payment_methods.iyzico.sandbox')) {
-            $this->mergeConfigFrom(
-                dirname(__DIR__).'/Config/menu.php', 'menu.admin'
-            );
-        }
+        $this->app->booted(function () {
+            if ($this->app->runningInConsole()) {
+                return;
+            }
+
+            try {
+                if (core()->getConfigData('sales.payment_methods.iyzico.sandbox')) {
+                    $this->mergeConfigFrom(
+                        dirname(__DIR__).'/Config/menu.php', 'menu.admin'
+                    );
+                }
+            } catch (\Throwable $e) {
+                // Skip menu merge when database/configuration is not yet initialized.
+            }
+        });
 
         $this->app->register(EventServiceProvider::class);
     }

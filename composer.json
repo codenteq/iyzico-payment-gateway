@@ -33,6 +33,7 @@
         "email": "info@codenteq.com"
     },
     "require": {
+        "php": "^8.2|^8.3|^8.4",
         "iyzico/iyzipay-php": "^2.0"
     },
     "funding": [
