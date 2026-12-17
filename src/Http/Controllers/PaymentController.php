@@ -63,6 +63,12 @@ class PaymentController extends Controller
             return redirect()->route('shop.checkout.cart.index')->with('error', 'User not authenticated.');
         }
 
+        $paidPrice = round((float) $cart->grand_total, 2);
+
+        if ($paidPrice <= 0) {
+            return redirect()->route('shop.checkout.cart.index')->with('error', 'Invalid cart total.');
+        }
+
         $conversationId = 'IYZIPAY_'.Str::uuid()->toString();
 
         $transaction = $this->transactionRepository->create([
@@ -70,7 +76,7 @@ class PaymentController extends Controller
             'conversation_id' => $conversationId,
             'cart_id'         => $cart->id,
             'customer_id'     => $user->id,
-            'amount'          => $cart->grand_total,
+            'amount'          => $paidPrice,
             'currency'        => $cart->cart_currency_code,
             'status'          => IyzicoTransaction::STATUS_PENDING,
         ]);
@@ -81,8 +87,6 @@ class PaymentController extends Controller
         $requestIyzico = new CreateCheckoutFormInitializeRequest();
         $requestIyzico->setLocale(app()->getLocale());
         $requestIyzico->setConversationId($conversationId);
-        $requestIyzico->setPrice($cart->sub_total);
-        $requestIyzico->setPaidPrice($cart->grand_total);
         $requestIyzico->setCurrency($cart->cart_currency_code);
         $requestIyzico->setBasketId((string) $cart->id);
         $requestIyzico->setPaymentGroup(PaymentGroup::PRODUCT);
@@ -124,18 +128,43 @@ class PaymentController extends Controller
         $requestIyzico->setBillingAddress($billingAddress);
 
         $basketItems = [];
+        $basketTotalCents = 0;
 
         foreach ($cart->items as $product) {
+            $itemPriceCents = (int) round(((float) $product->total) * 100);
+
+            if ($itemPriceCents <= 0) {
+                continue;
+            }
+
+            $basketTotalCents += $itemPriceCents;
+
             $basketItem = new BasketItem();
             $basketItem->setId((string) $product->id);
             $basketItem->setName($product->name);
             $basketItem->setCategory1($product->getTypeInstance()->isStockable() ? 'PHYSICAL_GOODS' : 'DIGITAL_GOODS');
             $basketItem->setCategory2($product->getTypeInstance()->isStockable() ? 'PHYSICAL_GOODS' : 'DIGITAL_GOODS');
             $basketItem->setItemType($product->getTypeInstance()->isStockable() ? BasketItemType::PHYSICAL : BasketItemType::VIRTUAL);
-            $basketItem->setPrice($product->total);
+            $basketItem->setPrice(number_format($itemPriceCents / 100, 2, '.', ''));
             $basketItems[] = $basketItem;
         }
 
+        if (empty($basketItems)) {
+            $fallbackCents = (int) round($paidPrice * 100);
+            $basketTotalCents = $fallbackCents;
+
+            $basketItem = new BasketItem();
+            $basketItem->setId('cart-'.$cart->id);
+            $basketItem->setName('Order #'.$cart->id);
+            $basketItem->setCategory1('PHYSICAL_GOODS');
+            $basketItem->setCategory2('PHYSICAL_GOODS');
+            $basketItem->setItemType(BasketItemType::PHYSICAL);
+            $basketItem->setPrice(number_format($fallbackCents / 100, 2, '.', ''));
+            $basketItems[] = $basketItem;
+        }
+
+        $requestIyzico->setPrice(number_format($basketTotalCents / 100, 2, '.', ''));
+        $requestIyzico->setPaidPrice(number_format($paidPrice, 2, '.', ''));
         $requestIyzico->setBasketItems($basketItems);
 
         try {
