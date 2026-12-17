@@ -330,6 +330,8 @@ class PaymentController extends Controller
             return redirect()->route('shop.checkout.cart.index');
         }
 
+        Cart::deActivateCart();
+
         session()->flash('order_id', $orderId);
 
         return redirect()->route('shop.checkout.onepage.success');
